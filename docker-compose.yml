@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  gateway:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - PRIMARY_PROVIDER_URL=http://mock-vllm:8001
+      - PRIMARY_PROVIDER_API_KEY=mock-primary-key
+      - FALLBACK_PROVIDER_URL=http://mock-vllm-fallback:8002
+      - FALLBACK_PROVIDER_API_KEY=mock-fallback-key
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - PROMETHEUS_MULTIPROC_DIR=/tmp
+    depends_on:
+      - redis
+      - mock-vllm
+      - mock-vllm-fallback
+    networks:
+      - gateway-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - gateway-network
+
+  mock-vllm:
+    build: .
+    command: uvicorn app.mock_vllm:app --host 0.0.0.0 --port 8001
+    ports:
+      - "8001:8001"
+    environment:
+      - SERVICE_NAME=mock-vllm-primary
+    networks:
+      - gateway-network
+
+  mock-vllm-fallback:
+    build: .
+    command: uvicorn app.mock_vllm:app --host 0.0.0.0 --port 8002
+    ports:
+      - "8002:8002"
+    environment:
+      - SERVICE_NAME=mock-vllm-fallback
+    networks:
+      - gateway-network
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    depends_on:
+      - gateway
+    networks:
+      - gateway-network
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - gateway-network
+
+networks:
+  gateway-network:
+    driver: bridge
